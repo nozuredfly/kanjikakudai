@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>でか字 漢字しらべ</title>
+<meta name="theme-color" content="#1b3a2f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="でか字">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%231b3a2f'/%3E%3Ctext x='90' y='128' font-size='110' text-anchor='middle' fill='white' font-family='serif'%3E字%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#fffdf6;--fg:#111;--sub:#666;--card:#fff;--acc:#1b3a2f;--line:#ddd}
+body.dark{--bg:#111;--fg:#fff;--sub:#aaa;--card:#1d1d1d;--acc:#7fd1a8;--line:#333}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Hiragino Sans","Noto Sans JP",sans-serif;padding:env(safe-area-inset-top) 12px 40px}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 0}
+h1{font-size:20px;margin:0;color:var(--acc)}
+.btn{border:2px solid var(--acc);background:var(--card);color:var(--acc);border-radius:12px;padding:10px 14px;font-size:17px;font-weight:bold}
+.btn.main{background:var(--acc);color:var(--bg)}
+#q{width:100%;font-size:30px;padding:14px;border:3px solid var(--acc);border-radius:14px;background:var(--card);color:var(--fg)}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+.hint{color:var(--sub);font-size:15px;margin:6px 2px}
+#cands{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#cands button{font-size:28px;padding:8px 14px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--fg);font-family:serif}
+#big{background:var(--card);border:2px solid var(--line);border-radius:18px;margin:12px 0;padding:10px;text-align:center;min-height:140px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center}
+#big span{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;line-height:1.15;cursor:pointer;padding:0 2px}
+.size{display:flex;align-items:center;gap:10px;font-size:16px}
+.size input{flex:1}
+#hist{display:flex;flex-wrap:wrap;gap:6px}
+#hist button{font-size:20px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+h2{font-size:17px;margin:18px 0 6px;color:var(--sub)}
+/* 1文字モーダル */
+#modal{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 12px 20px;z-index:9;overflow:auto}
+#modal.on{display:flex}
+#one{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:min(70vw,60vh);line-height:1}
+#svgbox{width:min(80vw,380px);aspect-ratio:1;background:var(--card);border:2px solid var(--line);border-radius:14px;position:relative;
+ background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:50% 50%;background-position:center}
+#svgbox svg{width:100%;height:100%}
+#svgbox path{stroke:var(--fg)!important;stroke-width:4!important}
+#svgbox text{fill:#d33!important;font-size:9px!important}
+#msg{color:var(--sub);margin:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>でか字 漢字しらべ</h1>
+  <button class="btn" id="mode">🌙</button>
+</header>
+
+<input id="q" placeholder="よみ・ことば を入力" autocomplete="off">
+<div class="hint">スマホの変換で漢字にしても、ひらがなのまま「候補」を押してもOK</div>
+<div class="row">
+  <button class="btn main" id="show">大きく表示</button>
+  <button class="btn" id="cand">候補をさがす</button>
+  <button class="btn" id="clr">消す</button>
+</div>
+<div id="cands"></div>
+
+<div id="big"><span style="font-size:20px;color:var(--sub)">ここに大きく出ます</span></div>
+<div class="size">字の大きさ <input type="range" id="sz" min="60" max="400" value="160"></div>
+<div class="hint">👆 1文字をタップすると、もっと大きく＋書き順が見られます</div>
+
+<h2>最近しらべた字</h2>
+<div id="hist"></div>
+
+<div id="modal">
+  <div class="row"><button class="btn" id="close">✕ もどる</button><button class="btn main" id="play">▶ 書き順</button><button class="btn" id="dic">辞書</button></div>
+  <div id="one"></div>
+  <div id="msg"></div>
+  <div id="svgbox"></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const store={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let hist=store.get('hist',[]), size=store.get('size',160), cur='';
+$('sz').value=size;
+if(store.get('dark',false))document.body.classList.add('dark');
+
+function show(text){
+  text=text.trim(); if(!text)return;
+  $('big').innerHTML='';
+  [...text].forEach(ch=>{const s=document.createElement('span');s.textContent=ch;s.style.fontSize=size+'px';s.onclick=()=>openOne(ch);$('big').appendChild(s)});
+  hist=[text,...hist.filter(h=>h!==text)].slice(0,30);store.set('hist',hist);drawHist();
+  $('q').blur();
+}
+function drawHist(){$('hist').innerHTML='';hist.forEach(h=>{const b=document.createElement('button');b.textContent=h;b.onclick=()=>{$('q').value=h;show(h)};$('hist').appendChild(b)})}
+
+$('show').onclick=()=>show($('q').value);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)show($('q').value)});
+$('clr').onclick=()=>{$('q').value='';$('cands').innerHTML='';$('q').focus()};
+$('sz').oninput=e=>{size=+e.target.value;store.set('size',size);document.querySelectorAll('#big span').forEach(s=>{if(!s.style.color)s.style.fontSize=size+'px'})};
+$('mode').onclick=()=>{document.body.classList.toggle('dark');store.set('dark',document.body.classList.contains('dark'))};
+
+// ひらがな → 漢字候補（Googleの無料入力ツール）
+$('cand').onclick=async()=>{
+  const t=$('q').value.trim(); if(!t)return;
+  $('cands').innerHTML='<span class="hint">さがし中…</span>';
+  try{
+    const r=await fetch('https://inputtools.google.com/request?text='+encodeURIComponent(t)+'&itc=ja-t-ja-hira-i0-und&num=15');
+    const j=await r.json();
+    const list=(j[0]==='SUCCESS'&&j[1][0])?j[1][0][1]:[];
+    $('cands').innerHTML='';
+    if(!list.length){$('cands').innerHTML='<span class="hint">候補なし。スマホの変換を使ってください</span>';return}
+    list.forEach(c=>{const b=document.createElement('button');b.textContent=c;b.onclick=()=>{$('q').value=c;show(c)};$('cands').appendChild(b)});
+  }catch(e){$('cands').innerHTML='<span class="hint">候補が取れませんでした（電波を確認）。スマホのキーボード変換で漢字にして「大きく表示」を押してください</span>'}
+};
+
+// 1文字の拡大＋書き順（KanjiVG）
+async function openOne(ch){
+  cur=ch;$('one').textContent=ch;$('modal').classList.add('on');$('svgbox').innerHTML='';$('msg').textContent='書き順を読み込み中…';
+  const code=ch.codePointAt(0).toString(16).padStart(5,'0');
+  try{
+    const r=await fetch('https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji/'+code+'.svg');
+    if(!r.ok)throw 0;
+    let svg=await r.text(); svg=svg.slice(svg.indexOf('<svg'));
+    $('svgbox').innerHTML=svg;$('msg').textContent='赤い数字＝書く順番。「▶書き順」で動きます';
+  }catch(e){$('msg').textContent='この字の書き順データはありません（ひらがな・記号など）'}
+}
+$('play').onclick=()=>{
+  const paths=[...document.querySelectorAll('#svgbox path')]; if(!paths.length)return;
+  paths.forEach(p=>{const L=p.getTotalLength();p.style.transition='none';p.style.strokeDasharray=L;p.style.strokeDashoffset=L});
+  let i=0;const next=()=>{if(i>=paths.length)return;const p=paths[i++];p.getBoundingClientRect();p.style.transition='stroke-dashoffset .7s linear';p.style.strokeDashoffset=0;setTimeout(next,800)};
+  setTimeout(next,300);
+};
+$('dic').onclick=()=>window.open('https://kanji.jitenon.jp/cat/search?getdata='+encodeURIComponent(cur)+'&search=contain','_blank');
+$('close').onclick=()=>$('modal').classList.remove('on');
+
+drawHist();
+</script>
+</body>
+</html>
